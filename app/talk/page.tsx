@@ -1,5 +1,5 @@
-import { SiteExperience } from "@/app/components/site-experience";
+import { TalkStudio } from "@/app/components/talk-studio";
 
 export default function TalkPage() {
-  return <SiteExperience chatOnly />;
+  return <TalkStudio />;
 }

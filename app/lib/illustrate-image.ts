@@ -1,100 +1,182 @@
-type CoatPalette = {
-  coat: string;
-  shade: string;
-};
+import { BACKDROP_THEMES, COAT_SWATCHES, getDogArchetype, type DogProfile } from "@/app/lib/dog-types";
 
-const palettes: Array<{ match: RegExp; colors: CoatPalette }> = [
-  { match: /\b(?:black|charcoal|dark)\b/i, colors: { coat: "#62534D", shade: "#463A36" } },
-  { match: /\b(?:white|cream|ivory)\b/i, colors: { coat: "#F0C982", shade: "#D9A665" } },
-  { match: /\b(?:gold|golden|yellow|tan)\b/i, colors: { coat: "#E9BD77", shade: "#D09E5D" } },
-  { match: /\b(?:brown|chocolate|rust)\b/i, colors: { coat: "#A8754E", shade: "#8D5E45" } },
-];
-
-function chooseCoatPalette(image: HTMLImageElement, description: string): CoatPalette {
-  const describedColor = palettes.find((palette) => palette.match.test(description));
-  if (describedColor) return describedColor.colors;
-
-  const sample = document.createElement("canvas");
-  sample.width = 24;
-  sample.height = 24;
-  const context = sample.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Canvas is not available in this browser.");
-
-  const cropSize = Math.min(image.naturalWidth, image.naturalHeight) * 0.42;
-  const cropX = (image.naturalWidth - cropSize) / 2;
-  const cropY = (image.naturalHeight - cropSize) / 2;
-  context.drawImage(image, cropX, cropY, cropSize, cropSize, 0, 0, sample.width, sample.height);
-
-  const { data } = context.getImageData(0, 0, sample.width, sample.height);
-  let red = 0;
-  let green = 0;
-  let blue = 0;
-
-  for (let index = 0; index < data.length; index += 4) {
-    red += data[index];
-    green += data[index + 1];
-    blue += data[index + 2];
+export function matchSwatchFromColor(r: number, g: number, b: number): { coat: string; shade: string; label: string } {
+  let best = COAT_SWATCHES[2];
+  let bestDist = Infinity;
+  for (const s of COAT_SWATCHES) {
+    const sr = parseInt(s.coat.slice(1, 3), 16);
+    const sg = parseInt(s.coat.slice(3, 5), 16);
+    const sb = parseInt(s.coat.slice(5, 7), 16);
+    const dist = (r - sr) ** 2 * 0.3 + (g - sg) ** 2 * 0.59 + (b - sb) ** 2 * 0.11;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = s;
+    }
   }
-
-  const pixels = data.length / 4;
-  const averageRed = red / pixels;
-  const averageGreen = green / pixels;
-  const averageBlue = blue / pixels;
-  const brightness = averageRed * 0.299 + averageGreen * 0.587 + averageBlue * 0.114;
-
-  if (brightness < 76) return palettes[0].colors;
-  if (brightness > 205) return palettes[1].colors;
-  if (averageRed > averageBlue * 1.15 && brightness > 132) return palettes[2].colors;
-  return palettes[3].colors;
+  return best;
 }
 
-function makeDogSvg({ coat, shade }: CoatPalette): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420">
-    <ellipse cx="218" cy="370" fill="#C5A994" opacity=".24" rx="112" ry="15"/>
-    <path d="M288 257c43-6 59-31 63-65 3-21 17-28 29-19 13 10 5 35-2 49-18 34-48 54-84 54" fill="${coat}" stroke="#3B302A" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
-    <path d="M359 187c5 7 11 11 19 13" fill="none" stroke="${shade}" stroke-linecap="round" stroke-width="3"/>
-    <path d="M145 225c-33 10-48 41-45 82l4 55c1 10 9 16 19 15l10-1c9-1 14-7 14-16l3-40 20 2-1 41c0 10 7 15 16 15h13c9 0 15-6 16-15l4-40h28l4 41c1 9 7 14 16 14h12c9 0 15-6 15-15l1-59c1-39-15-66-43-76Z" fill="${coat}" stroke="#3B302A" stroke-linejoin="round" stroke-width="5"/>
-    <path d="M145 264c24 18 82 25 133 1" fill="none" stroke="#CF4A3F" stroke-linecap="round" stroke-width="15"/>
-    <path d="m219 268-7 12 13 8 11-11-8-10" fill="${shade}" stroke="#3B302A" stroke-linejoin="round" stroke-width="3"/>
-    <path d="M153 190c-9 11-21 17-33 17-20 1-28-19-22-43 7-26 26-40 45-37" fill="${shade}" stroke="#3B302A" stroke-linejoin="round" stroke-width="5"/>
-    <path d="M270 187c8 11 20 18 32 17 20-2 26-23 18-46-9-25-29-38-48-34" fill="${shade}" stroke="#3B302A" stroke-linejoin="round" stroke-width="5"/>
-    <path d="M117 174c0-57 39-94 94-94 58 0 94 40 94 99 0 55-38 94-94 94-53 0-94-40-94-99Z" fill="${coat}" stroke="#3B302A" stroke-linejoin="round" stroke-width="5"/>
-    <path d="M164 184c9-9 20-10 29-1m36-1c10-8 21-7 29 2m-73 35c15 13 31 14 47 0" fill="none" stroke="#3B302A" stroke-linecap="round" stroke-width="5"/>
-    <path d="M194 204c6-7 18-8 25-1l-2 12c-7 7-16 7-22 0Z" fill="#3B302A"/>
-    <path d="M129 147c15-30 39-47 70-49m51 6c20 7 36 22 45 42M128 232c4 11 10 20 17 27m142-33c-4 12-10 21-18 28M176 309c-4 20-4 35-3 49m64-49 2 47m42-47 2 51" fill="none" stroke="${shade}" stroke-linecap="round" stroke-width="3"/>
-    <path d="M176 360c-9 8-20 10-33 8m99-7c-9 7-20 9-33 7m93-1c-10 7-21 8-33 5" fill="none" stroke="#3B302A" stroke-linecap="round" stroke-width="4"/>
-  </svg>`;
-}
-
-function toDataUrl(palette: CoatPalette): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(makeDogSvg(palette))}`;
-}
-
-export function defaultDogIllustration(): string {
-  return toDataUrl({ coat: "#E9BD77", shade: "#D09E5D" });
-}
-
-export function makeIllustration(file: File, description = ""): Promise<string> {
+export function sampleCoatPaletteFromFile(file: File): Promise<{ coat: string; shade: string; label: string }> {
   return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const image = new Image();
-
-    image.onload = () => {
+    const url = URL.createObjectURL(file);
+    const img = document.createElement("img");
+    img.onload = () => {
       try {
-        const palette = chooseCoatPalette(image, description);
-        resolve(toDataUrl(palette));
-      } catch (error) {
-        reject(error);
+        const canvas = document.createElement("canvas");
+        canvas.width = 32;
+        canvas.height = 32;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw new Error("Canvas unavailable.");
+        const size = Math.min(img.naturalWidth, img.naturalHeight) * 0.45;
+        ctx.drawImage(img, (img.naturalWidth - size) / 2, (img.naturalHeight - size) / 2, size, size, 0, 0, 32, 32);
+        const { data } = ctx.getImageData(0, 0, 32, 32);
+        let r = 0, g = 0, b = 0;
+        const px = data.length / 4;
+        for (let i = 0; i < data.length; i += 4) { r += data[i]; g += data[i + 1]; b += data[i + 2]; }
+        resolve(matchSwatchFromColor(r / px, g / px, b / px));
+      } catch (err) {
+        reject(err);
       } finally {
-        URL.revokeObjectURL(objectUrl);
+        URL.revokeObjectURL(url);
       }
     };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read image.")); };
+    img.src = url;
+  });
+}
 
-    image.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error("The selected image could not be opened."));
-    };
+export async function drawKeepsakeFromSvgElement(
+  profile: DogProfile,
+  quote: string,
+  svgEl: SVGSVGElement | null,
+  bondStats?: { boops: number; treats: number; wins: number },
+): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1200;
+  canvas.height = 675;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas not available");
 
-    image.src = objectUrl;
+  const theme = BACKDROP_THEMES[profile.appearance.backdrop] ?? BACKDROP_THEMES.blush;
+  const archetype = getDogArchetype(profile.personality);
+
+  // Warm ivory gallery paper with thin inner border
+  ctx.fillStyle = "#FAF7EE";
+  ctx.fillRect(0, 0, 1200, 675);
+  ctx.strokeStyle = "#E2DCCD";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(24, 24, 1152, 627);
+
+  // Right themed circle card
+  ctx.fillStyle = theme.bg;
+  ctx.beginPath();
+  ctx.arc(918, 338, 250, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = theme.dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.58)";
+  ctx.beginPath();
+  ctx.arc(918, 338, 192, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Accent square
+  ctx.fillStyle = "#1E7CC5";
+  ctx.fillRect(1082, 92, 26, 26);
+  ctx.fillStyle = "#EBB538";
+  ctx.fillRect(1114, 112, 14, 14);
+
+  if (svgEl) {
+    const clone = svgEl.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", "390");
+    clone.setAttribute("height", "390");
+    const serialized = new XMLSerializer().serializeToString(clone);
+    const svgBlob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(svgBlob);
+    try {
+      const img = await loadImage(url);
+      ctx.drawImage(img, 723, 143, 390, 390);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  // Minimalist logo mark in top-left corner
+  ctx.fillStyle = "#1E7CC5";
+  ctx.fillRect(72, 74, 14, 14);
+  ctx.fillStyle = "#1C1B19";
+  ctx.font = "700 18px Arial, sans-serif";
+  ctx.fillText("IF DOGS COULD TALK  ·  KEEPSAKE", 98, 87);
+
+  const name = (profile.name || "Good Dog");
+  let size = 84;
+  ctx.font = `600 ${size}px Georgia, serif`;
+  while (ctx.measureText(name).width > 560 && size > 46) {
+    size -= 4;
+    ctx.font = `600 ${size}px Georgia, serif`;
+  }
+  ctx.fillStyle = "#1C1B19";
+  ctx.fillText(name, 72, 188, 560);
+
+  ctx.fillStyle = "#1E7CC5";
+  ctx.font = "600 18px Arial, sans-serif";
+  ctx.fillText(`${archetype.title}${profile.breedOrTag ? ` · ${profile.breedOrTag}` : ""}`, 74, 224, 560);
+
+  ctx.fillStyle = "#3A352F";
+  ctx.font = "italic 29px Georgia, serif";
+  const words = quote.replace(/\*[^*]+\*/g, "").trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = "";
+  for (const w of words) {
+    const next = current ? `${current} ${w}` : w;
+    if (ctx.measureText(next).width > 540 && current) { lines.push(current); current = w; }
+    else current = next;
+  }
+  if (current) lines.push(current);
+  lines.slice(0, 4).forEach((ln, i) => ctx.fillText(ln, 74, 294 + i * 42, 540));
+
+  // Stat bars
+  const stats = [
+    ["GOOFY", profile.personality.goofy],
+    ["CALM", profile.personality.calm],
+    ["VELCRO", profile.personality.clingy],
+    ["FOODIE", profile.personality.foodie],
+  ] as const;
+  stats.forEach(([label, val], idx) => {
+    const x = 74 + idx * 134;
+    ctx.fillStyle = "#666057";
+    ctx.font = "700 12px Arial, sans-serif";
+    ctx.fillText(label, x, 496);
+    ctx.fillStyle = "#E6E0D2";
+    ctx.fillRect(x, 506, 112, 8);
+    ctx.fillStyle = "#1E7CC5";
+    ctx.fillRect(x, 506, Math.max(12, (val / 4) * 112), 8);
+  });
+
+  if (bondStats && (bondStats.boops + bondStats.treats + bondStats.wins > 0)) {
+    ctx.fillStyle = "#666057";
+    ctx.font = "600 15px Arial, sans-serif";
+    ctx.fillText(`${bondStats.boops} boops  ·  ${bondStats.treats} treats  ·  ${bondStats.wins} games won`, 74, 548);
+  }
+
+  ctx.fillStyle = "#1C1B19";
+  ctx.fillRect(74, 574, 214, 42);
+  ctx.fillStyle = "#FAF7EE";
+  ctx.font = "700 15px Arial, sans-serif";
+  ctx.fillText(profile.presence === "memory" ? "ALWAYS REMEMBERED" : "BEST FRIEND", 96, 600);
+
+  ctx.fillStyle = "#666057";
+  ctx.font = "500 16px Arial, sans-serif";
+  ctx.fillText("Private in browser · made with love", 308, 600);
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Export failed"))), "image/png");
+  });
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = document.createElement("img");
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Snapshot load failed"));
+    img.src = src;
   });
 }

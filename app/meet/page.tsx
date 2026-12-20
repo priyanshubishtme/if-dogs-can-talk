@@ -1,5 +1,5 @@
-import { SiteExperience } from "@/app/components/site-experience";
+import { MeetStudio } from "@/app/components/meet-studio";
 
-export default function MeetYourDogPage() {
-  return <SiteExperience initialCreate />;
+export default function MeetPage() {
+  return <MeetStudio />;
 }
