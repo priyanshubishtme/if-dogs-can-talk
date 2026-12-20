@@ -1,6 +1,6 @@
 # If Dogs Could Talk
 
-A single-page, illustrated story experience for the dogs who make a life feel like home. It turns a few owner-provided details into a local dog profile, a hand-drawn portrait, a gentle template conversation, and a keepsake.
+An illustrated story experience for the dogs who make a life feel like home. It turns owner-provided details into a private dog profile, a playful portrait, a gentle imagined conversation, and a keepsake.
 
 ## Run it locally
 
@@ -13,6 +13,14 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+Claude is optional. To use it for chat, copy `.env.example` to `.env.local`, add your Anthropic API key, and restart the dev server:
+
+```powershell
+Copy-Item .env.example .env.local
+```
+
+Without a key, chat uses the local personalized preview. Never put the key in a `NEXT_PUBLIC_` variable or browser code.
+
 Useful checks:
 
 ```powershell
@@ -24,23 +32,23 @@ npm start
 
 All site copy is in [`app/content.ts`](./app/content.ts). The Next.js App Router page and interactive experience live in `app/`; styling uses Tailwind CSS plus the site's own responsive design tokens and components.
 
-## What's working in this key-free version
+## What's working
 
-- One responsive, scroll-led story with original SVG dog artwork, animated CSS details, and illustrated, silent WebP loops.
-- A dog profile form with appearance, four personality sliders, favourite things, quirks, how you met, an optional message, and a living-or-memory choice.
-- Optional photo-inspired illustration performed locally in the browser. A look description or photo chooses the coat-colour palette for an original vector dog; the original photo is not sent to a server or saved.
-- A short, deterministic conversation demo. Replies use the details supplied in the form or the creator's Rio story; this version does not call an AI service and does not claim to be a real dog's voice.
-- Read-aloud controls using browser speech synthesis. Nothing speaks until the visitor presses the button.
-- Downloadable keepsake and an opt-in Wall of Dogs preview stored only on that device.
-- A quiet Rio chapter told in an explicitly imagined first person, using only the creator's shared memories. It includes his six-to-seven months and sunny rooftop afternoons, does not show the accident, and does not claim to transmit a real message.
+- Responsive, scroll-led story with original SVG dog artwork, reduced-motion support, and illustrated, silent WebP loops.
+- A three-step dog profile flow for appearance, personality, favourites, quirks, shared memories, and living-or-memory tone.
+- Optional photo sampling happens in the browser and only chooses a coat-colour palette for an original vector drawing. It does not create a faithful AI illustration; the uploaded original is not uploaded or saved.
+- A chat route at `app/api/chat/route.ts` validates input, applies basic safety checks and a per-process rate limit, then uses Claude when `ANTHROPIC_API_KEY` is configured. Without a key (or if Claude is unavailable), the app responds with a profile-specific local preview. The key stays server-side.
+- Read-aloud controls use browser speech synthesis and only speak after the visitor presses the button.
+- Downloadable keepsake and an opt-in, browser-local Wall of Dogs preview.
+- A quiet Rio chapter told in an explicitly imagined first person, using only the creator's shared memories. It does not show the accident or claim to transmit a real message.
 
 ## Data and privacy
 
-This starter has no database, analytics, image API, or Claude API route. Dog profiles, illustrated portraits, and wall entries use that browser's `localStorage`; they are not shared with other visitors. The delete control removes the saved profile and its portrait from local storage and removes that profile's wall entry. Browser speech is opt-in and handled by the browser.
+Dog profiles, generated vector portraits, and wall entries use the visitor's `localStorage`; they are not shared with other visitors. The delete control removes the saved profile and its local-wall entry. Photos are read locally to sample a colour and are not uploaded. Browser speech is opt-in.
 
-The Wall is intentionally local-only. A real public Wall needs an explicit publish step, moderation queue, rate limiting, deletion controls, and a server-side database before it should accept public submissions.
+After the visitor checks the chat disclosure, requests are sent to this site's `/api/chat` route with the profile details, current question, and a few recent turns. The route does not persist them. If Claude is configured, the route forwards that chat request to Anthropic; review Anthropic's data terms before enabling it for visitors. The basic rate limiter lives in process memory, so it resets on restarts and is not shared across serverless instances. Use a managed store (such as Redis/Vercel KV) and stronger moderation before exposing this to significant public traffic.
 
-No API key is needed to run the current demo. If Claude is added later, keep `ANTHROPIC_API_KEY` in `.env.local` for server routes and in Vercel's server-side environment variables. Never prefix it with `NEXT_PUBLIC_` or put it in browser code. Add moderation and rate limiting on the server before enabling open-ended chat.
+The Wall is intentionally local-only. A real public Wall still needs a database, explicit publication consent, a moderation queue, durable rate limiting, and deletion controls before it should accept public submissions.
 
 ## Local media pipeline
 
@@ -59,7 +67,7 @@ python scripts\process_media.py assets\source\your-video.mp4 --name memory-loop 
 python scripts\process_media.py assets\source\your-photo.jpg --name portrait
 ```
 
-The script accepts image and video files inside `assets/source/`, creates a warm colour-quantized, outlined WebP, and writes it to `public/assets/illustrated/`. Videos become short animated WebP loops; audio is discarded. Review the source and chosen time range before processing. The script does not upload or delete originals. Visitor-uploaded photos are handled separately in the browser and are not part of this script.
+The script accepts image and video files inside `assets/source/`, creates a warm colour-quantized, outlined WebP, and writes it to `public/assets/illustrated/`. Videos become short animated WebP loops; audio is discarded. Review the source and chosen time range before processing. The script does not upload or delete originals. Visitor-uploaded photos are handled separately in the browser and are not part of this script. This local pipeline is not an image-generation API; visitor portraits are simple vector illustrations with a sampled coat palette.
 
 To add a new scene, process it with a short `--name`, then reference `/assets/illustrated/<name>.webp` in the relevant component. Keep raw media out of commits.
 
@@ -81,6 +89,6 @@ These sources informed optional, low-pressure prompts. They are not used to diag
 1. Push this repository to GitHub.
 2. Import it into Vercel with the project root as the root directory.
 3. Keep the default Next.js build command (`npm run build`) and output settings.
-4. No environment variables are required for this version.
+4. Add `ANTHROPIC_API_KEY` as a server-side environment variable only if you want Claude-backed chat. `ANTHROPIC_MODEL` is optional; the route has a default.
 
-The current site is deployable as a demo. Shared storage, a public moderated wall, AI chat, and a hosted image-illustration service are future integrations, not enabled features.
+The current site is deployable as a privacy-first demo. Claude chat is enabled when its key is configured; profile storage and the Wall remain browser-local. There is no hosted image-illustration service, database, public moderation queue, or server-side TTS in this version.
