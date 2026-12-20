@@ -3,7 +3,7 @@ export const copy = {
   metadata: {
     title: "If Dogs Could Talk — What Would Yours Say?",
     description:
-      "A calm illustrated picture-book imagining what dogs would say if they had the words. Build your dog, listen privately in your browser, call them, or explore the playful translator.",
+      "A calm illustrated picture-book imagining what dogs would say if they had the words. Build your dog, keep their portrait card, and share quiet conversations privately in your browser.",
     skip: "Skip to content",
   },
   nav: {

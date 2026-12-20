@@ -283,7 +283,7 @@ export function MeetStudio() {
     }
   }
 
-  function commitSave(goTo: "chat" | "call") {
+  function commitSave() {
     const trimmed = form.name.trim();
     if (!trimmed) {
       setStep(1);
@@ -313,7 +313,7 @@ export function MeetStudio() {
       saveWallToStorage([entry, ...wall.filter((w) => w.id !== entry.id)].slice(0, 10));
     }
     playDogSound("heart", true);
-    router.push(goTo === "call" ? "/talk?dog=custom&tab=call" : "/talk?dog=custom");
+    router.push("/talk?dog=custom");
   }
 
   function handleFormSubmit(e: FormEvent) {
@@ -326,7 +326,7 @@ export function MeetStudio() {
       setStep((s) => (s + 1) as 1 | 2 | 3);
       return;
     }
-    commitSave("chat");
+    commitSave();
   }
 
   return (
@@ -799,11 +799,6 @@ export function MeetStudio() {
                 )}
 
                 <div className="studio-save-row">
-                  {step === 3 && (
-                    <button className="mini-pill" onClick={() => commitSave("call")} type="button">
-                      Save &amp; Call Dog
-                    </button>
-                  )}
                   <button className="dbm-pill-cta dbm-pill-lg" type="submit">
                     <span>{step === 3 ? "SAVE & TALK" : "NEXT STEP"}</span>
                     <span aria-hidden="true" className="dbm-pill-dot">•</span>
