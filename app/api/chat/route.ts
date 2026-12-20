@@ -79,6 +79,13 @@ function getClientKey(request: Request): string {
   return address.slice(0, 80);
 }
 
+export async function GET() {
+  return Response.json(
+    { claudeConfigured: Boolean(process.env.ANTHROPIC_API_KEY) },
+    { headers: { "cache-control": "no-store" } },
+  );
+}
+
 async function askClaude(request: ChatRequest): Promise<string | null> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return null;
@@ -120,7 +127,7 @@ async function askClaude(request: ChatRequest): Promise<string | null> {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: process.env.ANTHROPIC_MODEL || "claude-haiku-4-5-20251001",
+        model: process.env.ANTHROPIC_MODEL || "claude-haiku-5-5",
         max_tokens: 180,
         system,
         messages,

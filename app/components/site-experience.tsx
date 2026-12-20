@@ -1,7 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ChangeEvent } from "react";
 import { copy } from "@/app/content";
 import { DogIllustration } from "@/app/components/dog-illustration";
 import { createLocalReply, type DogConversationProfile, type Presence, type Trait } from "@/app/lib/dog-reply";
@@ -20,9 +22,31 @@ type ChatMessage = {
   text: string;
 };
 
+type SpeechRecognitionResultLike = ArrayLike<{ transcript: string }> & { isFinal: boolean };
+type SpeechRecognitionEventLike = {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+};
+type SpeechRecognitionErrorLike = { error: string };
+type BrowserSpeechRecognition = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorLike) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  abort(): void;
+};
+type SpeechRecognitionWindow = Window & {
+  SpeechRecognition?: new () => BrowserSpeechRecognition;
+  webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+};
+
 const RIO_NAME = copy.wall.rioName;
 const PROFILE_KEY = "if-dogs-can-talk:profile";
 const WALL_KEY = "if-dogs-can-talk:wall";
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const traitKeys: Trait[] = ["goofy", "calm", "clingy", "independent"];
 const defaultTraits: Record<Trait, number> = {
   goofy: 3,
@@ -42,6 +66,20 @@ const rioDemo: DogProfile = {
   presence: "memory",
   illustration: "",
 };
+
+function subscribeToReducedMotion(onChange: () => void) {
+  const query = window.matchMedia(REDUCED_MOTION_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function getReducedMotionSnapshot() {
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+function getReducedMotionServerSnapshot() {
+  return true;
+}
 
 function blankProfile(): DogProfile {
   return {
@@ -182,24 +220,37 @@ async function drawKeepsake(profile: DogProfile, quote: string): Promise<Blob> {
   });
 }
 
-export function SiteExperience() {
+type SiteExperienceProps = { initialCreate?: boolean; chatOnly?: boolean };
+
+export function SiteExperience({ initialCreate = false, chatOnly = false }: SiteExperienceProps) {
+  const router = useRouter();
   const [profile, setProfile] = useState<DogProfile | null>(null);
   const [wall, setWall] = useState<WallStory[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState("");
   const [form, setForm] = useState<DogProfile>(blankProfile);
-  const [isCreating, setIsCreating] = useState(false);
+  const [isCreating, setIsCreating] = useState(initialCreate);
   const [creationStep, setCreationStep] = useState(1);
   const [isReplying, setIsReplying] = useState(false);
-  const [chatSource, setChatSource] = useState<"local" | "claude">("local");
+  const [chatSource, setChatSource] = useState<"device" | "local" | "claude">("device");
   const [chatConsent, setChatConsent] = useState(false);
+  const [claudeStatus, setClaudeStatus] = useState<"checking" | "connected" | "missing" | "unavailable">("checking");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isDarkTheme, setIsDarkTheme] = useState(false);
+  const [filmMotionOverride, setFilmMotionOverride] = useState<boolean | null>(null);
   const [notice, setNotice] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const chatMessagesRef = useRef<HTMLDivElement>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const speechRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const prefersReducedMotion = useSyncExternalStore(
+    subscribeToReducedMotion,
+    getReducedMotionSnapshot,
+    getReducedMotionServerSnapshot,
+  );
+  const filmPlaying = filmMotionOverride ?? !prefersReducedMotion;
 
   useEffect(() => {
     try {
@@ -222,6 +273,26 @@ export function SiteExperience() {
       console.error("Could not read the locally saved dog story.", error);
       setNotice(copy.create.storageError);
     }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/chat", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Chat status request failed with status ${response.status}.`);
+        const result: unknown = await response.json();
+        if (!result || typeof result !== "object" || !("claudeConfigured" in result) || typeof result.claudeConfigured !== "boolean") {
+          throw new Error("The chat status response was invalid.");
+        }
+        if (active) setClaudeStatus(result.claudeConfigured ? "connected" : "missing");
+      })
+      .catch((error: unknown) => {
+        console.error("Could not check the Claude connection.", error);
+        if (active) setClaudeStatus("unavailable");
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -278,6 +349,7 @@ export function SiteExperience() {
   }, [messages, isReplying]);
 
   useEffect(() => () => {
+    speechRecognitionRef.current?.abort();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   }, []);
 
@@ -336,14 +408,11 @@ export function SiteExperience() {
       window.localStorage.setItem(PROFILE_KEY, JSON.stringify(nextProfile));
       setProfile(nextProfile);
       setMessages([]);
-      setChatSource("local");
+      setChatSource("device");
       setChatConsent(false);
       setNotice(copy.chat.added);
       setIsCreating(false);
-      window.requestAnimationFrame(() => {
-        const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-        document.getElementById("talk")?.scrollIntoView({ behavior, block: "start" });
-      });
+      if (window.location.pathname !== "/talk") router.push("/talk");
     } catch (error) {
       console.error("Could not save the dog story on this device.", error);
       setNotice(copy.create.storageError);
@@ -365,13 +434,65 @@ export function SiteExperience() {
     saveProfile(event);
   }
 
-  async function askDog(text = question) {
-    const nextQuestion = text.trim();
-    if (!chatConsent) {
-      setNotice(copy.chat.consentRequired);
+  function speakText(text: string) {
+    if (!("speechSynthesis" in window)) {
+      setNotice(copy.chat.noSpeech);
       return;
     }
+
+    const synthesis = window.speechSynthesis;
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voices = synthesis.getVoices();
+    const englishVoice = voices.find((voice) => /^en(?:-|_)/i.test(voice.lang) && /natural|premium|enhanced/i.test(voice.name))
+      ?? voices.find((voice) => /^en(?:-|_)/i.test(voice.lang));
+    if (englishVoice) utterance.voice = englishVoice;
+    utterance.rate = 0.9;
+    utterance.pitch = 1.08;
+    utterance.onend = () => {
+      if (utteranceRef.current !== utterance) return;
+      utteranceRef.current = null;
+      setIsSpeaking(false);
+    };
+    utterance.onerror = (event) => {
+      if (utteranceRef.current !== utterance) return;
+      utteranceRef.current = null;
+      setIsSpeaking(false);
+      if (event.error !== "canceled" && event.error !== "interrupted") {
+        console.error("Browser speech synthesis failed.", event.error);
+        setNotice(copy.chat.speechError);
+      }
+    };
+
+    try {
+      synthesis.cancel();
+      utteranceRef.current = utterance;
+      setIsSpeaking(true);
+      synthesis.speak(utterance);
+    } catch (error) {
+      utteranceRef.current = null;
+      setIsSpeaking(false);
+      console.error("Could not start browser speech synthesis.", error);
+      setNotice(copy.chat.speechError);
+    }
+  }
+
+  async function askDog(text = question, speakReply = false) {
+    const nextQuestion = text.trim();
     if (!nextQuestion || isReplying) return;
+    if (!chatConsent) {
+      const reply = createLocalReply(activeDog, nextQuestion);
+      setMessages((current) => [
+        ...current,
+        { speaker: "you", text: nextQuestion },
+        { speaker: "dog", text: reply },
+      ]);
+      setQuestion("");
+      setNotice("");
+      setChatSource("device");
+      if (speakReply) speakText(reply);
+      return;
+    }
+
     const history = messages.slice(-8);
     setMessages((current) => [...current, { speaker: "you", text: nextQuestion }]);
     setQuestion("");
@@ -414,14 +535,66 @@ export function SiteExperience() {
         throw new Error("The chat service returned an empty reply.");
       }
 
-      setMessages((current) => [...current, { speaker: "dog", text: payload.reply as string }]);
+      const reply = payload.reply;
+      setMessages((current) => [...current, { speaker: "dog", text: reply }]);
       setChatSource(payload.source === "claude" ? "claude" : "local");
+      if (speakReply) speakText(reply);
     } catch (error) {
       console.error("The chat service could not be reached; using a local reply.", error);
-      setMessages((current) => [...current, { speaker: "dog", text: createLocalReply(activeDog, nextQuestion) }]);
-      setChatSource("local");
+      const reply = createLocalReply(activeDog, nextQuestion);
+      setMessages((current) => [...current, { speaker: "dog", text: reply }]);
+      setChatSource("device");
+      if (speakReply) speakText(reply);
     } finally {
       setIsReplying(false);
+    }
+  }
+
+  function startVoiceConversation() {
+    if (isListening) {
+      speechRecognitionRef.current?.abort();
+      speechRecognitionRef.current = null;
+      setIsListening(false);
+      return;
+    }
+
+    const speechWindow = window as SpeechRecognitionWindow;
+    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setNotice(copy.chat.voiceUnsupported);
+      return;
+    }
+
+    const recognition = new Recognition();
+    recognition.lang = navigator.language || "en-US";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      const result = event.results[event.resultIndex];
+      const transcript = result?.[0]?.transcript.trim();
+      if (result?.isFinal && transcript) {
+        setQuestion(transcript);
+        void askDog(transcript, true);
+      }
+    };
+    recognition.onerror = (event) => {
+      if (event.error !== "aborted") setNotice(copy.chat.voiceError);
+    };
+    recognition.onend = () => {
+      if (speechRecognitionRef.current === recognition) speechRecognitionRef.current = null;
+      setIsListening(false);
+    };
+
+    try {
+      setNotice("");
+      setIsListening(true);
+      speechRecognitionRef.current = recognition;
+      recognition.start();
+    } catch (error) {
+      speechRecognitionRef.current = null;
+      setIsListening(false);
+      console.error("Could not start browser speech recognition.", error);
+      setNotice(copy.chat.voiceError);
     }
   }
 
@@ -491,10 +664,6 @@ export function SiteExperience() {
   }
 
   function speakLastReply() {
-    if (!("speechSynthesis" in window)) {
-      setNotice(copy.chat.noSpeech);
-      return;
-    }
     if (isSpeaking) {
       stopSpeech();
       return;
@@ -506,40 +675,7 @@ export function SiteExperience() {
       return;
     }
 
-    const synthesis = window.speechSynthesis;
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voices = synthesis.getVoices();
-    const englishVoice = voices.find((voice) => /^en(?:-|_)/i.test(voice.lang) && /natural|premium|enhanced/i.test(voice.name))
-      ?? voices.find((voice) => /^en(?:-|_)/i.test(voice.lang));
-    if (englishVoice) utterance.voice = englishVoice;
-    utterance.rate = 0.9;
-    utterance.pitch = 1.08;
-    utterance.onend = () => {
-      if (utteranceRef.current !== utterance) return;
-      utteranceRef.current = null;
-      setIsSpeaking(false);
-    };
-    utterance.onerror = (event) => {
-      if (utteranceRef.current !== utterance) return;
-      utteranceRef.current = null;
-      setIsSpeaking(false);
-      if (event.error !== "canceled" && event.error !== "interrupted") {
-        console.error("Browser speech synthesis failed.", event.error);
-        setNotice(copy.chat.speechError);
-      }
-    };
-
-    try {
-      synthesis.cancel();
-      utteranceRef.current = utterance;
-      setIsSpeaking(true);
-      synthesis.speak(utterance);
-    } catch (error) {
-      utteranceRef.current = null;
-      setIsSpeaking(false);
-      console.error("Could not start browser speech synthesis.", error);
-      setNotice(copy.chat.speechError);
-    }
+    speakText(text);
   }
 
   function deleteStory() {
@@ -553,7 +689,7 @@ export function SiteExperience() {
       setProfile(null);
       setWall(nextWall);
       setMessages([]);
-      setChatSource("local");
+      setChatSource("device");
       setChatConsent(false);
       setNotice(copy.chat.deleted);
     } catch (error) {
@@ -567,10 +703,10 @@ export function SiteExperience() {
       <div className={`site-theme${isDarkTheme ? " theme-dark" : ""}`}>
       <div className="site-frame">
         <header className="site-header">
-          <a aria-label={copy.brand} className="wordmark" href="#top">
+          <Link aria-label={copy.brand} className="wordmark" href={chatOnly ? "/" : "#top"}>
             <span aria-hidden="true" className="wordmark-mark">w</span>
             <span>{copy.brand}</span>
-          </a>
+          </Link>
           <button
             aria-controls="site-navigation"
             aria-expanded={mobileMenuOpen}
@@ -587,9 +723,16 @@ export function SiteExperience() {
             id="site-navigation"
             onClick={() => setMobileMenuOpen(false)}
           >
-            <a href="#how">{copy.nav.how}</a>
-            <a href="#wall">{copy.nav.wall}</a>
-            <a href="#rio">{copy.nav.rio}</a>
+            {chatOnly ? (
+              <Link href="/">{copy.nav.home}</Link>
+            ) : (
+              <>
+                <Link href="/talk">{copy.nav.talk}</Link>
+                <a href="#how">{copy.nav.how}</a>
+                <a href="#wall">{copy.nav.wall}</a>
+                <a href="#rio">{copy.nav.rio}</a>
+              </>
+            )}
             <button
               aria-label={isDarkTheme ? copy.nav.switchToPaper : copy.nav.switchToNight}
               aria-pressed={isDarkTheme}
@@ -600,14 +743,20 @@ export function SiteExperience() {
               <span aria-hidden="true">◐</span>
               {isDarkTheme ? copy.nav.paper : copy.nav.night}
             </button>
-            <button className="button button-small" onClick={openCreator} type="button">
-              {profile ? profile.name : copy.nav.cta}
-              <span aria-hidden="true">↗</span>
-            </button>
+            {profile ? (
+              <button className="button button-small" onClick={openCreator} type="button">
+                {profile.name}<span aria-hidden="true">↗</span>
+              </button>
+            ) : (
+              <a className="button button-small" href="/meet" rel="noopener noreferrer" target="_blank">
+                {copy.nav.cta}<span aria-hidden="true">↗</span>
+              </a>
+            )}
           </nav>
         </header>
 
         <main id="main">
+        {!chatOnly && (
         <section aria-labelledby="hero-title" className="hero-section" id="top">
           <div className="hero-copy">
             <p className="eyebrow"><span aria-hidden="true" />{copy.hero.eyebrow}</p>
@@ -617,10 +766,10 @@ export function SiteExperience() {
             <p className="hero-intro">{copy.hero.intro}</p>
             <p className="hero-note">{copy.hero.note}</p>
             <div className="hero-actions">
-              <button className="button" onClick={openCreator} type="button">
+              <a className="button" href="/meet" rel="noopener noreferrer" target="_blank">
                 {copy.hero.cta}<span aria-hidden="true">↗</span>
-              </button>
-              <a className="text-link" href="#how">{copy.hero.secondary}<span aria-hidden="true">↓</span></a>
+              </a>
+              <Link className="text-link" href="/talk">{copy.hero.chatCta}<span aria-hidden="true">↗</span></Link>
             </div>
             <div className="hero-proof">
               <span className="proof-star" aria-hidden="true">✳</span>
@@ -657,96 +806,15 @@ export function SiteExperience() {
             <span aria-hidden="true">↓</span>{copy.hero.scroll}
           </a>
         </section>
+        )}
 
-        <section aria-labelledby="how-title" className="how-section section-pad" id="how">
-          <div className="section-heading reveal">
-            <p className="eyebrow"><span aria-hidden="true" />{copy.how.eyebrow}</p>
-            <h2 id="how-title">{copy.how.title}</h2>
-          </div>
-          <div className="step-grid">
-            {copy.how.cards.map((card, index) => (
-              <article className={`step-card step-${card.tone} reveal`} key={card.number}>
-                <span className="step-number">{card.number}</span>
-                <div aria-hidden="true" className={`step-doodle doodle-${card.art}`}>
-                  {index === 0 ? <DogIllustration /> : <span>{index === 1 ? "✳" : "♥"}</span>}
-                </div>
-                <h3>{card.title}</h3>
-                <p>{card.text}</p>
-                <span aria-hidden="true" className="step-arrow">↗</span>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section aria-labelledby="questions-title" className="questions-section section-pad" id="questions">
-          <div className="questions-copy reveal">
-            <p className="eyebrow"><span aria-hidden="true" />{copy.questions.eyebrow}</p>
-            <h2 id="questions-title">{copy.questions.title}</h2>
-            <p>{copy.questions.intro}</p>
-          </div>
-          <div className="question-list">
-            {copy.questions.prompts.map((prompt, index) => (
-              <article className="question-card reveal" key={prompt.title}>
-                <span className="question-index">0{index + 1}</span>
-                <div>
-                  <h3>{prompt.title}</h3>
-                  <p>{prompt.hint}</p>
-                </div>
-                <span aria-hidden="true">✳</span>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section aria-labelledby="film-title" className="film-section section-pad">
-          <div className="film-heading reveal">
-            <div>
-              <p className="eyebrow"><span aria-hidden="true" />{copy.film.eyebrow}</p>
-              <h2 id="film-title">{copy.film.title}</h2>
-            </div>
-            <p>{copy.film.intro}</p>
-          </div>
-          <div className="film-grid">
-            <figure className="film-card film-card-large reveal">
-              <Image
-                alt={copy.film.walkAlt}
-                className="film-image"
-                height={600}
-                src="/assets/illustrated/rio-walk.webp"
-                unoptimized
-                width={800}
-              />
-              <figcaption><span>{copy.film.captions[0]}</span><span aria-hidden="true">↗</span></figcaption>
-            </figure>
-            <figure className="film-card film-card-small reveal">
-              <Image
-                alt={copy.film.closeAlt}
-                className="film-image"
-                height={600}
-                src="/assets/illustrated/rio-close.webp"
-                unoptimized
-                width={800}
-              />
-              <figcaption><span>{copy.film.captions[1]}</span><span aria-hidden="true">↗</span></figcaption>
-            </figure>
-            <figure className="film-card film-card-wide reveal">
-              <Image
-                alt={copy.film.homeAlt}
-                className="film-image"
-                height={450}
-                src="/assets/illustrated/rio-home.webp"
-                unoptimized
-                width={1000}
-              />
-              <figcaption><span>{copy.film.captions[2]}</span><span aria-hidden="true">↗</span></figcaption>
-            </figure>
-          </div>
-        </section>
-
+        {chatOnly && (
         <section aria-labelledby="chat-title" className="chat-section section-pad" id="talk">
-          <div className="chat-intro reveal">
+          <div className="chat-intro">
             <p className="eyebrow"><span aria-hidden="true" />{copy.chat.eyebrow}</p>
-            <h2 id="chat-title">{profile ? `${activeDog.name}'s little corner.` : copy.chat.title}</h2>
+            <h2 id="chat-title">
+              {profile ? copy.chat.title.replace("{name}", activeDog.name) : copy.chat.demoTitle}
+            </h2>
             <p>
               {profile
                 ? activeDog.presence === "memory"
@@ -754,9 +822,18 @@ export function SiteExperience() {
                   : copy.chat.note
                 : copy.chat.sampleNote}
             </p>
+            <p aria-live="polite" className="chat-local-note" id="chat-mode-note">
+              {claudeStatus === "checking"
+                ? copy.chat.claudeChecking
+                : claudeStatus === "connected"
+                  ? copy.chat.claudeReady
+                  : claudeStatus === "missing"
+                    ? copy.chat.claudeMissing
+                    : copy.chat.claudeUnavailable}
+            </p>
             {!profile && <span className="demo-label">{copy.chat.sample}</span>}
           </div>
-          <div className={`chat-card reveal${isReplying ? " is-replying" : ""}`}>
+          <div className={`chat-card${isReplying ? " is-replying" : ""}${isSpeaking ? " is-speaking" : ""}${isListening ? " is-listening" : ""}`}>
             <div className="chat-card-top">
               <div className="chat-avatar">
                 {activeDog.illustration ? (
@@ -773,7 +850,16 @@ export function SiteExperience() {
                 )}
               </div>
               <div><strong>{activeDog.name}</strong><span>{activeDog.presence === "memory" ? copy.chat.memoryStatus : copy.chat.hereStatus}</span></div>
-              <span className="chat-local"><span aria-hidden="true" />{chatSource === "claude" ? copy.chat.aiConversation : copy.chat.privateDemo}</span>
+              <span className="chat-local">
+                <span aria-hidden="true" />
+                {chatSource === "claude"
+                  ? copy.chat.aiConversation
+                  : chatSource === "local"
+                    ? copy.chat.serverLocal
+                    : profile
+                      ? copy.chat.deviceLocal
+                      : copy.chat.privateDemo}
+              </span>
             </div>
             <div aria-live="polite" aria-relevant="additions text" className="chat-messages" ref={chatMessagesRef} role="log">
               {messages.length === 0 ? (
@@ -799,10 +885,12 @@ export function SiteExperience() {
               )}
               {isReplying && <p className="chat-thinking" role="status">{copy.chat.thinking}</p>}
             </div>
-            <label className="chat-consent">
-              <input checked={chatConsent} onChange={(event) => setChatConsent(event.target.checked)} type="checkbox" />
-              <span id="chat-consent-copy">{copy.chat.consent}</span>
-            </label>
+            {claudeStatus === "connected" && (
+              <label className="chat-consent">
+                <input checked={chatConsent} onChange={(event) => setChatConsent(event.target.checked)} type="checkbox" />
+                <span id="chat-consent-copy">{copy.chat.consent}</span>
+              </label>
+            )}
             <form
               className="chat-form"
               onSubmit={(event) => {
@@ -813,15 +901,30 @@ export function SiteExperience() {
               <label className="visually-hidden" htmlFor="chat-question">{copy.chat.customPlaceholder}</label>
               <input
                 id="chat-question"
-                aria-describedby="chat-consent-copy"
+                aria-describedby={claudeStatus === "connected" ? "chat-consent-copy" : "chat-mode-note"}
                 disabled={isReplying}
                 maxLength={240}
                 onChange={(event) => setQuestion(event.target.value)}
                 placeholder={copy.chat.customPlaceholder}
                 value={question}
               />
-              <button aria-label={copy.chat.send} className="send-button" disabled={!chatConsent || isReplying || !question.trim()} type="submit">↗</button>
+              <button
+                aria-label={isListening ? copy.chat.stopListening : copy.chat.voice}
+                aria-pressed={isListening}
+                className={`voice-button${isListening ? " is-listening" : ""}`}
+                disabled={isReplying}
+                onClick={startVoiceConversation}
+                type="button"
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <rect height="11" rx="5.5" width="6" x="9" y="2" />
+                  <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V22m-4 0h8" />
+                </svg>
+                <span>{isListening ? copy.chat.stopListening : copy.chat.voice}</span>
+              </button>
+              <button aria-label={copy.chat.send} className="send-button" disabled={isReplying || !question.trim()} type="submit">↗</button>
             </form>
+            <p className="chat-voice-note">{copy.chat.voiceNote}</p>
             <div className="chat-actions">
               <button aria-pressed={isSpeaking} className="quiet-button" onClick={speakLastReply} type="button">
                 <span aria-hidden="true">{isSpeaking ? "■" : "◖"}</span>
@@ -831,6 +934,86 @@ export function SiteExperience() {
                 <span aria-hidden="true">↓</span>{copy.chat.share}
               </button>
             </div>
+          </div>
+        </section>
+        )}
+
+        {!chatOnly && (
+        <>
+        <section aria-labelledby="how-title" className="how-section section-pad" id="how">
+          <div className="section-heading reveal">
+            <p className="eyebrow"><span aria-hidden="true" />{copy.how.eyebrow}</p>
+            <h2 id="how-title">{copy.how.title}</h2>
+          </div>
+          <div className="step-grid">
+            {copy.how.cards.map((card, index) => (
+              <article className={`step-card step-${card.tone} reveal`} key={card.number}>
+                <span className="step-number">{card.number}</span>
+                <div aria-hidden="true" className={`step-doodle doodle-${card.art}`}>
+                  {index === 0 ? <DogIllustration /> : <span>{index === 1 ? "✳" : "♥"}</span>}
+                </div>
+                <h3>{card.title}</h3>
+                <p>{card.text}</p>
+                <span aria-hidden="true" className="step-arrow">↗</span>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="film-title" className="film-section section-pad">
+          <div className="film-heading reveal">
+            <div>
+              <p className="eyebrow"><span aria-hidden="true" />{copy.film.eyebrow}</p>
+              <h2 id="film-title">{copy.film.title}</h2>
+            </div>
+            <div className="film-intro">
+              <p>{copy.film.intro}</p>
+              <p className="film-sound-note">{copy.film.processNote}</p>
+              <button
+                aria-pressed={filmPlaying}
+                className="film-toggle"
+                onClick={() => setFilmMotionOverride(!filmPlaying)}
+                type="button"
+              >
+                <span aria-hidden="true">{filmPlaying ? "Ⅱ" : "▶"}</span>
+                {filmPlaying ? copy.film.pause : copy.film.play}
+              </button>
+            </div>
+          </div>
+          <div className={`film-grid${filmPlaying ? " film-playing" : ""}`}>
+            <figure className="film-card film-card-large reveal">
+              <Image
+                alt={copy.film.walkAlt}
+                className="film-image"
+                height={600}
+                src={filmPlaying ? "/assets/illustrated/rio-walk.webp" : "/assets/illustrated/rio-walk-poster.webp"}
+                unoptimized
+                width={800}
+              />
+              <figcaption><span>{copy.film.captions[0]}</span><span aria-hidden="true">↗</span></figcaption>
+            </figure>
+            <figure className="film-card film-card-small reveal">
+              <Image
+                alt={copy.film.closeAlt}
+                className="film-image"
+                height={600}
+                src={filmPlaying ? "/assets/illustrated/rio-close.webp" : "/assets/illustrated/rio-close-poster.webp"}
+                unoptimized
+                width={800}
+              />
+              <figcaption><span>{copy.film.captions[1]}</span><span aria-hidden="true">↗</span></figcaption>
+            </figure>
+            <figure className="film-card film-card-wide reveal">
+              <Image
+                alt={copy.film.homeAlt}
+                className="film-image"
+                height={450}
+                src={filmPlaying ? "/assets/illustrated/rio-home.webp" : "/assets/illustrated/rio-home-poster.webp"}
+                unoptimized
+                width={1000}
+              />
+              <figcaption><span>{copy.film.captions[2]}</span><span aria-hidden="true">↗</span></figcaption>
+            </figure>
           </div>
         </section>
 
@@ -865,9 +1048,15 @@ export function SiteExperience() {
                   <span aria-hidden="true" className="empty-sun">✳</span>
                   <h3>{copy.wall.emptyTitle}</h3>
                   <p>{copy.wall.emptyText}</p>
-                  <button className="button button-small" onClick={profile ? addToWall : openCreator} type="button">
-                    {profile ? copy.wall.add : copy.hero.cta}<span aria-hidden="true">↗</span>
-                  </button>
+                  {profile ? (
+                    <button className="button button-small" onClick={addToWall} type="button">
+                      {copy.wall.add}<span aria-hidden="true">↗</span>
+                    </button>
+                  ) : (
+                    <a className="button button-small" href="/meet" rel="noopener noreferrer" target="_blank">
+                      {copy.hero.cta}<span aria-hidden="true">↗</span>
+                    </a>
+                  )}
                 </div>
               ) : (
                 <>
@@ -937,12 +1126,14 @@ export function SiteExperience() {
           <div className="finale-doodle" aria-hidden="true"><DogIllustration /></div>
           <p className="eyebrow"><span aria-hidden="true" />{copy.finale.eyebrow}</p>
           <h2>{copy.finale.title}</h2>
-          <button className="button button-light" onClick={openCreator} type="button">{copy.hero.cta}<span aria-hidden="true">↗</span></button>
+          <a className="button button-light" href="/meet" rel="noopener noreferrer" target="_blank">{copy.hero.cta}<span aria-hidden="true">↗</span></a>
         </section>
+        </>
+        )}
         </main>
 
         <footer className="site-footer">
-          <a className="wordmark" href="#top"><span aria-hidden="true" className="wordmark-mark">w</span><span>{copy.brand}</span></a>
+          <Link className="wordmark" href={chatOnly ? "/" : "#top"}><span aria-hidden="true" className="wordmark-mark">w</span><span>{copy.brand}</span></Link>
           <p>{copy.footer.note}</p>
           <p>{copy.footer.privacy}</p>
         </footer>
@@ -964,99 +1155,121 @@ export function SiteExperience() {
         }}
         ref={dialogRef}
       >
-        <div className="dialog-top">
-          <div>
-            <p className="eyebrow"><span aria-hidden="true" />{copy.create.eyebrow}</p>
-            <h2 id="create-title">{copy.create.stepTitles[creationStep - 1]}</h2>
-            <p>{copy.create.stepDescriptions[creationStep - 1]}</p>
+        <div className="creator-layout">
+          <aside className="creator-aside">
+            <p className="creator-aside-eyebrow">{copy.create.eyebrow}</p>
+            <div className="creator-art-stage">
+              <span aria-hidden="true" className="creator-art-sun" />
+              <div aria-hidden="true" className="creator-art-dog"><DogIllustration /></div>
+              <span className="creator-art-sticker">{copy.hero.bubble}</span>
+              <span className="creator-art-step">0{creationStep} / 03</span>
+            </div>
+            <p className="creator-aside-title">{copy.create.asideTitle}</p>
+            <p className="creator-aside-note">{copy.create.asideNote}</p>
+            <ol aria-label={copy.create.eyebrow} className="creator-step-list">
+              {copy.create.stepLabels.map((label, index) => (
+                <li aria-current={index + 1 === creationStep ? "step" : undefined} className={index + 1 === creationStep ? "is-current" : ""} key={label}>
+                  <span>0{index + 1}</span>{label}
+                </li>
+              ))}
+            </ol>
+          </aside>
+          <div className="creator-panel">
+            <div className="dialog-top">
+              <div>
+                <p className="eyebrow"><span aria-hidden="true" />{copy.create.eyebrow}</p>
+                <h2 id="create-title">{copy.create.stepTitles[creationStep - 1]}</h2>
+                <p>{copy.create.stepDescriptions[creationStep - 1]}</p>
+              </div>
+              <button aria-label={copy.create.cancel} className="dialog-close" onClick={() => setIsCreating(false)} type="button">×</button>
+            </div>
+            <div className="create-progress">
+              <div
+                aria-label={copy.create.progress.replace("{current}", String(creationStep))}
+                aria-valuemax={3}
+                aria-valuemin={1}
+                aria-valuenow={creationStep}
+                className="create-progress-track"
+                role="progressbar"
+              >
+                <span style={{ width: `${(creationStep / 3) * 100}%` }} />
+              </div>
+              <span aria-live="polite">{copy.create.progress.replace("{current}", String(creationStep))}</span>
+            </div>
+            <form className="create-form" onSubmit={handleCreatorSubmit}>
+              <div className="create-step" key={creationStep}>
+                {creationStep === 1 && (
+                  <>
+                    <label className="field-label" htmlFor="dog-name">{copy.create.name}
+                      <input id="dog-name" maxLength={48} onChange={(event) => updateForm("name", event.target.value)} placeholder={copy.create.namePlaceholder} required value={form.name} />
+                    </label>
+                    <label className="field-label" htmlFor="dog-look">{copy.create.look}
+                      <input id="dog-look" maxLength={120} onChange={(event) => updateForm("look", event.target.value)} placeholder={copy.create.lookPlaceholder} value={form.look} />
+                    </label>
+                    <div className="field-label photo-field">
+                      <label htmlFor="dog-photo">{copy.create.photo}</label>
+                      <p>{copy.create.photoHint}</p>
+                      <input accept="image/*" id="dog-photo" onChange={handlePhotoChange} type="file" />
+                      {form.illustration && <Image alt={copy.create.portraitAlt.replace("{name}", form.name || copy.create.namePlaceholder)} className="photo-preview" height={180} src={form.illustration} unoptimized width={240} />}
+                    </div>
+                  </>
+                )}
+                {creationStep === 2 && (
+                  <>
+                    <fieldset className="traits-fieldset">
+                      <legend>{copy.create.personality}</legend>
+                      <div className="traits-grid">
+                        {copy.create.traits.map((trait) => (
+                          <label className="trait-control" htmlFor={`trait-${trait.key}`} key={trait.key}>
+                            <span>{trait.label}</span>
+                            <input
+                              id={`trait-${trait.key}`}
+                              max="4"
+                              min="0"
+                              onChange={(event) => updateForm("personality", { ...form.personality, [trait.key]: Number(event.target.value) })}
+                              type="range"
+                              value={form.personality[trait.key]}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                    <label className="field-label" htmlFor="dog-favorite">{copy.create.favorite}
+                      <input id="dog-favorite" maxLength={120} onChange={(event) => updateForm("favorite", event.target.value)} placeholder={copy.create.favoritePlaceholder} value={form.favorite} />
+                    </label>
+                    <label className="field-label" htmlFor="dog-quirk">{copy.create.quirk}
+                      <input id="dog-quirk" maxLength={120} onChange={(event) => updateForm("quirk", event.target.value)} placeholder={copy.create.quirkPlaceholder} value={form.quirk} />
+                    </label>
+                  </>
+                )}
+                {creationStep === 3 && (
+                  <>
+                    <label className="field-label" htmlFor="dog-met">{copy.create.met}
+                      <textarea id="dog-met" maxLength={240} onChange={(event) => updateForm("met", event.target.value)} placeholder={copy.create.metPlaceholder} rows={2} value={form.met} />
+                    </label>
+                    <label className="field-label" htmlFor="dog-message">{copy.create.question}
+                      <textarea id="dog-message" maxLength={240} onChange={(event) => updateForm("message", event.target.value)} placeholder={copy.create.questionPlaceholder} rows={2} value={form.message} />
+                    </label>
+                    <fieldset className="presence-fieldset">
+                      <legend>{copy.create.statusTitle}</legend>
+                      <label><input checked={form.presence === "here"} name="presence" onChange={() => updateForm("presence", "here")} type="radio" />{copy.create.here}</label>
+                      <label><input checked={form.presence === "memory"} name="presence" onChange={() => updateForm("presence", "memory")} type="radio" />{copy.create.memory}</label>
+                    </fieldset>
+                    <p className="privacy-note"><span aria-hidden="true">✳</span>{copy.create.privacy}</p>
+                  </>
+                )}
+                {notice && <p className="form-notice" role="status">{notice}</p>}
+              </div>
+              <div className="dialog-actions">
+                {creationStep > 1 && <button className="text-link create-back" onClick={() => { setNotice(""); setCreationStep((step) => step - 1); }} type="button">← {copy.create.back}</button>}
+                <button className="button" type="submit">
+                  {creationStep === 3 ? copy.create.save : copy.create.next}<span aria-hidden="true">↗</span>
+                </button>
+                <button className="text-link" onClick={() => setIsCreating(false)} type="button">{copy.create.cancel}</button>
+              </div>
+            </form>
           </div>
-          <button aria-label={copy.create.cancel} className="dialog-close" onClick={() => setIsCreating(false)} type="button">×</button>
         </div>
-        <div className="create-progress">
-          <div
-            aria-label={copy.create.progress.replace("{current}", String(creationStep))}
-            aria-valuemax={3}
-            aria-valuemin={1}
-            aria-valuenow={creationStep}
-            className="create-progress-track"
-            role="progressbar"
-          >
-            <span style={{ width: `${(creationStep / 3) * 100}%` }} />
-          </div>
-          <span aria-live="polite">{copy.create.progress.replace("{current}", String(creationStep))}</span>
-        </div>
-        <form className="create-form" onSubmit={handleCreatorSubmit}>
-          <div className="create-step" key={creationStep}>
-            {creationStep === 1 && (
-              <>
-                <label className="field-label" htmlFor="dog-name">{copy.create.name}
-                  <input id="dog-name" maxLength={48} onChange={(event) => updateForm("name", event.target.value)} placeholder={copy.create.namePlaceholder} required value={form.name} />
-                </label>
-                <label className="field-label" htmlFor="dog-look">{copy.create.look}
-                  <input id="dog-look" maxLength={120} onChange={(event) => updateForm("look", event.target.value)} placeholder={copy.create.lookPlaceholder} value={form.look} />
-                </label>
-                <div className="field-label photo-field">
-                  <label htmlFor="dog-photo">{copy.create.photo}</label>
-                  <p>{copy.create.photoHint}</p>
-                  <input accept="image/*" id="dog-photo" onChange={handlePhotoChange} type="file" />
-                  {form.illustration && <Image alt={copy.create.portraitAlt.replace("{name}", form.name || copy.create.namePlaceholder)} className="photo-preview" height={180} src={form.illustration} unoptimized width={240} />}
-                </div>
-              </>
-            )}
-            {creationStep === 2 && (
-              <>
-                <fieldset className="traits-fieldset">
-                  <legend>{copy.create.personality}</legend>
-                  <div className="traits-grid">
-                    {copy.create.traits.map((trait) => (
-                      <label className="trait-control" htmlFor={`trait-${trait.key}`} key={trait.key}>
-                        <span>{trait.label}</span>
-                        <input
-                          id={`trait-${trait.key}`}
-                          max="4"
-                          min="0"
-                          onChange={(event) => updateForm("personality", { ...form.personality, [trait.key]: Number(event.target.value) })}
-                          type="range"
-                          value={form.personality[trait.key]}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                <label className="field-label" htmlFor="dog-favorite">{copy.create.favorite}
-                  <input id="dog-favorite" maxLength={120} onChange={(event) => updateForm("favorite", event.target.value)} placeholder={copy.create.favoritePlaceholder} value={form.favorite} />
-                </label>
-                <label className="field-label" htmlFor="dog-quirk">{copy.create.quirk}
-                  <input id="dog-quirk" maxLength={120} onChange={(event) => updateForm("quirk", event.target.value)} placeholder={copy.create.quirkPlaceholder} value={form.quirk} />
-                </label>
-              </>
-            )}
-            {creationStep === 3 && (
-              <>
-                <label className="field-label" htmlFor="dog-met">{copy.create.met}
-                  <textarea id="dog-met" maxLength={240} onChange={(event) => updateForm("met", event.target.value)} placeholder={copy.create.metPlaceholder} rows={2} value={form.met} />
-                </label>
-                <label className="field-label" htmlFor="dog-message">{copy.create.question}
-                  <textarea id="dog-message" maxLength={240} onChange={(event) => updateForm("message", event.target.value)} placeholder={copy.create.questionPlaceholder} rows={2} value={form.message} />
-                </label>
-                <fieldset className="presence-fieldset">
-                  <legend>{copy.create.statusTitle}</legend>
-                  <label><input checked={form.presence === "here"} name="presence" onChange={() => updateForm("presence", "here")} type="radio" />{copy.create.here}</label>
-                  <label><input checked={form.presence === "memory"} name="presence" onChange={() => updateForm("presence", "memory")} type="radio" />{copy.create.memory}</label>
-                </fieldset>
-                <p className="privacy-note"><span aria-hidden="true">✳</span>{copy.create.privacy}</p>
-              </>
-            )}
-            {notice && <p className="form-notice" role="status">{notice}</p>}
-          </div>
-          <div className="dialog-actions">
-            {creationStep > 1 && <button className="text-link create-back" onClick={() => { setNotice(""); setCreationStep((step) => step - 1); }} type="button">← {copy.create.back}</button>}
-            <button className="button" type="submit">
-              {creationStep === 3 ? copy.create.save : copy.create.next}<span aria-hidden="true">↗</span>
-            </button>
-            <button className="text-link" onClick={() => setIsCreating(false)} type="button">{copy.create.cancel}</button>
-          </div>
-        </form>
       </dialog>
 
       <div aria-live="polite" className="toast" role="status">{notice}</div>

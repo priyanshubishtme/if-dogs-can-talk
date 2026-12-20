@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open the **Local** URL printed by `next dev` (usually [http://localhost:3000](http://localhost:3000); Next.js may choose another port if that one is already in use). Chat lives on `/talk`.
 
 Claude is optional. To use it for chat, copy `.env.example` to `.env.local`, add your Anthropic API key, and restart the dev server:
 
@@ -34,11 +34,12 @@ All site copy is in [`app/content.ts`](./app/content.ts). The Next.js App Router
 
 ## What's working
 
-- Responsive, scroll-led story with original SVG dog artwork, reduced-motion support, and illustrated, silent WebP loops.
+- Responsive, scroll-led story with original SVG dog artwork, reduced-motion support, and user-controllable, silent WebP loops illustrated from Rio's clips.
 - A three-step dog profile flow for appearance, personality, favourites, quirks, shared memories, and living-or-memory tone.
 - Optional photo sampling happens in the browser and only chooses a coat-colour palette for an original vector drawing. It does not create a faithful AI illustration; the uploaded original is not uploaded or saved.
-- A chat route at `app/api/chat/route.ts` validates input, applies basic safety checks and a per-process rate limit, then uses Claude when `ANTHROPIC_API_KEY` is configured. Without a key (or if Claude is unavailable), the app responds with a profile-specific local preview. The key stays server-side.
-- Read-aloud controls use browser speech synthesis and only speak after the visitor presses the button.
+- A dedicated `/talk` page holds the dog conversation, with a visible text composer, suggested questions, voice input, and spoken replies. The chat route validates input, applies basic safety checks and a per-process rate limit, then uses Claude when `ANTHROPIC_API_KEY` is configured. Without a key, visitors can still try a clearly labelled, profile-aware local preview; the page reports that Claude is not connected rather than implying an AI model is active.
+- “Meet your dog” opens a dedicated new tab at `/meet`; its guided portrait flow is designed as a split editorial panel and moves into `/talk` after saving.
+- Voice turns use browser speech recognition for a spoken question and browser speech synthesis to read the reply aloud. Text input remains available when voice recognition is unsupported. Voice is user-initiated; browser speech services may process transcription.
 - Downloadable keepsake and an opt-in, browser-local Wall of Dogs preview.
 - A quiet Rio chapter told in an explicitly imagined first person, using only the creator's shared memories. It does not show the accident or claim to transmit a real message.
 
@@ -46,7 +47,9 @@ All site copy is in [`app/content.ts`](./app/content.ts). The Next.js App Router
 
 Dog profiles, generated vector portraits, and wall entries use the visitor's `localStorage`; they are not shared with other visitors. The delete control removes the saved profile and its local-wall entry. Photos are read locally to sample a colour and are not uploaded. Browser speech is opt-in.
 
-After the visitor checks the chat disclosure, requests are sent to this site's `/api/chat` route with the profile details, current question, and a few recent turns. The route does not persist them. If Claude is configured, the route forwards that chat request to Anthropic; review Anthropic's data terms before enabling it for visitors. The basic rate limiter lives in process memory, so it resets on restarts and is not shared across serverless instances. Use a managed store (such as Redis/Vercel KV) and stronger moderation before exposing this to significant public traffic.
+Without chat-service consent, the conversation is generated in the browser and is not sent to the server. After the visitor opts in, requests go to this site's `/api/chat` route with profile details, the current question, and a few recent turns. The route does not persist them. If Claude is configured, the route forwards that chat request to Anthropic; review Anthropic's data terms before enabling it for visitors. The basic rate limiter lives in process memory, so it resets on restarts and is not shared across serverless instances. Use a managed store (such as Redis/Vercel KV) and stronger moderation before exposing this to significant public traffic.
+
+The chat status endpoint checks whether a server-side Claude key is configured; it never returns the key itself. To enable open-ended AI replies, put `ANTHROPIC_API_KEY` in `.env.local` and restart the server. When Claude is available, visitors must explicitly opt in before dog details and messages are sent to Anthropic.
 
 The Wall is intentionally local-only. A real public Wall still needs a database, explicit publication consent, a moderation queue, durable rate limiting, and deletion controls before it should accept public submissions.
 

@@ -8,6 +8,8 @@ export const copy = {
   },
   nav: {
     label: "Main navigation",
+    home: "Home",
+    talk: "Talk to a dog",
     how: "The little details",
     wall: "Dog stories",
     rio: "Rio's story",
@@ -27,7 +29,7 @@ export const copy = {
       "A familiar face. A handful of small details. A gentle conversation imagined from your story.",
     note: "No perfect answers. Skip anything. Take your time.",
     cta: "Meet your dog",
-    secondary: "Look around first",
+    chatCta: "Try a conversation",
     artAlt: "A hand-drawn golden puppy with a red collar",
     sticker: "A story, drawn softly",
     bubble: "hello, you",
@@ -64,32 +66,11 @@ export const copy = {
   heroProof: {
     line: "A small space to remember",
   },
-  questions: {
-    eyebrow: "A gentle place to start",
-    title: "Start with what comes to mind.",
-    intro:
-      "You can leave anything blank. There is no right way to remember someone you love.",
-    prompts: [
-      {
-        title: "What is one thing they love?",
-        hint: "A sunny spot, a familiar walk, or just being close by.",
-      },
-      {
-        title: "What little ritual feels like yours?",
-        hint: "The welcome home, the walk, the quiet part of the day.",
-      },
-      {
-        title: "What makes them unmistakably them?",
-        hint: "A sound, a look, or a very particular way of settling in.",
-      },
-      {
-        title: "Where do they like to be near you?",
-        hint: "The same room is sometimes more than enough.",
-      },
-    ],
-  },
   create: {
     eyebrow: "Only what you'd like to share",
+    asideTitle: "A little portrait of a big story.",
+    asideNote: "Start with a name. The small details can find their way in when you're ready.",
+    stepLabels: ["A name", "Their little ways", "A story to carry"],
     title: "Let's meet your dog.",
     intro: "A name is enough to begin. Everything else can be skipped or changed later.",
     name: "Their name",
@@ -137,7 +118,8 @@ export const copy = {
   },
   chat: {
     eyebrow: "A little space to listen",
-    title: "A conversation, imagined from your details.",
+    title: "Talk with {name}.",
+    demoTitle: "Try a conversation with Rio.",
     note:
       "This is an imagined reflection, not your dog's real voice or a message from beyond. You can stop or leave whenever you like.",
     sampleNote:
@@ -147,7 +129,18 @@ export const copy = {
     promptsTitle: "Try asking",
     customPlaceholder: "Write your own question...",
     send: "Ask",
-    consent: "When you ask, this site receives your dog's details and a few recent messages. If Claude is enabled, they are also sent to Anthropic.",
+    consent:
+      "Use Claude AI for replies. Your question and dog details will be sent to Anthropic.",
+    claudeChecking: "Checking the Claude connection…",
+    claudeReady: "Claude is connected. Turn on AI replies below to have a more natural conversation shaped by your dog's details.",
+    claudeMissing: "Claude is not connected yet. You can still chat with this local preview; the site owner needs to add ANTHROPIC_API_KEY to .env.local.",
+    claudeUnavailable: "The AI connection could not be checked. The local preview is still available; check that the server is running.",
+    voice: "Ask by voice",
+    listening: "Listening…",
+    stopListening: "Stop listening",
+    voiceUnsupported: "Voice input is not available in this browser. You can type your question instead.",
+    voiceError: "I couldn't hear that. Check microphone permission, then try again.",
+    voiceNote: "Your browser handles voice transcription; dog replies are spoken on this device.",
     consentRequired: "Please read and check the chat note before sending a question.",
     speak: "Read this aloud",
     stop: "Stop voice",
@@ -161,8 +154,10 @@ export const copy = {
     keepsakeError: "The keepsake could not be made. Your story is still saved on this device.",
     writeFirst: "Tell us a little about your dog first.",
     sample: "A sample conversation with Rio",
-    privateDemo: "Personalized preview",
-    aiConversation: "Claude-backed replies",
+    privateDemo: "A sample with Rio",
+    deviceLocal: "On this device",
+    serverLocal: "Local chat reply",
+    aiConversation: "Claude reply",
     thinking: "Taking a little moment…",
     sampleWelcome: "A little space for Rio's walks, rooftop afternoons, and the tiny cookie operation. Pick a prompt, or ask your own question.",
     welcomeHere: "A little space for {name}'s everyday adventures. Pick a prompt, or ask your own question.",
@@ -205,10 +200,13 @@ export const copy = {
     ],
   },
   film: {
-    eyebrow: "Rio, in little scenes",
-    title: "A life held in simple moments.",
+    eyebrow: "A little film, drawn from Rio's clips",
+    title: "A life, in a few moving frames.",
     intro:
-      "A few illustrated scenes from the memories shared here. This chapter stays with the life he had, not the day it ended.",
+      "These quiet, sound-free loops are illustrated from Rio's own clips. Stay for the walks, the little mischief, and the sunny afternoons.",
+    processNote: "Illustrated loops · original footage and audio stay private",
+    play: "Play the little film",
+    pause: "Pause the little film",
     captions: [
       "01 / on the walk",
       "02 / a little mischief",
