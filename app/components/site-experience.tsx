@@ -81,18 +81,8 @@ export function SiteExperience() {
             <div className="bk-hero-left-col">
               <div className="bk-hero-edition">
                 <span className="bk-whisper">{copy.hero.whisper}</span>
-                <span className="bk-edition-tag">{copy.hero.edition}</span>
                 <span aria-hidden="true" className="bk-left-rule" />
                 <p className="bk-epigraph">{copy.hero.epigraph}</p>
-
-                <nav aria-label="Story chapters" className="bk-toc">
-                  {copy.hero.chapters.map((ch) => (
-                    <a href={ch.id} key={ch.id}>
-                      <span>{ch.num}</span>
-                      {ch.label}
-                    </a>
-                  ))}
-                </nav>
               </div>
 
               <div className="bk-hero-bottom-left">
@@ -246,41 +236,12 @@ export function SiteExperience() {
           </div>
         </section>
 
-        {/* ======================== LOOPING DUSK WALK VIDEO ======================== */}
-        <section aria-label="Evening walk video interlude" className="bk-dusk-band">
-          <div className="bk-dusk-viewport">
-            {loopsPlaying ? (
-              <video
-                aria-label="Animated twilight forest walk with a golden puppy trotting beside its person"
-                autoPlay
-                className="bk-dusk-video"
-                loop
-                muted
-                playsInline
-                poster="/assets/art/part-04-dusk.webp"
-                src="/assets/art/dusk-walk.mp4"
-              />
-            ) : (
-              <Image
-                alt="Peaceful twilight forest walk with a golden puppy trotting beside its person"
-                className="bk-dusk-video"
-                height={756}
-                src="/assets/art/part-04-dusk.webp"
-                width={1344}
-              />
-            )}
-            <div className="bk-dusk-scrim" />
-            <div className="bk-dusk-overlay">
-              <p className="bk-dusk-quote">{copy.dusk.caption}</p>
-              <button
-                aria-pressed={loopsPlaying}
-                className="bk-dusk-toggle"
-                onClick={() => setLoopsPlaying((p) => !p)}
-                type="button"
-              >
-                {loopsPlaying ? "Pause scene" : "Play scene"}
-              </button>
-            </div>
+        {/* ======================== CALM TYPOGRAPHIC INTERLUDE ======================== */}
+        <section aria-label="Evening walk reflection" className="bk-quote-band">
+          <div className="bk-quote-band-inner">
+            <span aria-hidden="true" className="bk-quote-rule" />
+            <p className="bk-quote-line">{copy.dusk.caption}</p>
+            <p className="bk-quote-sub">{copy.dusk.sub}</p>
           </div>
         </section>
 

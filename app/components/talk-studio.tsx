@@ -21,7 +21,7 @@ import {
 } from "@/app/lib/dog-types";
 import { drawKeepsakeFromSvgElement } from "@/app/lib/illustrate-image";
 
-type SetupId = "memories" | "evening" | "walk" | "comfort" | "mischief";
+type SetupId = "memories" | "evening" | "walk" | "comfort" | "mischief" | "letter" | "wonder";
 
 type ChatEntry = {
   id: number;
@@ -83,14 +83,22 @@ const SETUPS: SetupConfig[] = [
         ? [
             "What little days do you remember?",
             "Why did you follow me?",
+            "What made you happiest?",
+            "How should I remember you?",
             "Do you know how much I love you?",
             "What is your favorite spot?",
+            "Tell me about when we met",
+            "Write me a short letter",
           ]
         : [
             "Tell me about when we met",
             "What is your favorite spot?",
+            "What made you happiest?",
             "Do you know how much I love you?",
             "What do I mean to you?",
+            "Describe yourself in three words",
+            "Write me a short letter",
+            "Give me some dog wisdom",
           ],
   },
   {
@@ -104,9 +112,13 @@ const SETUPS: SetupConfig[] = [
         : `The light is getting soft and the house is finally quiet. I'm right beside your knee — how was your day, honestly?`,
     prompts: () => [
       "What are you thinking about?",
-      "Describe yourself in three words",
+      "What do you dream about?",
       "Tell me a bedtime story",
       "Give me some dog wisdom",
+      "Describe yourself in three words",
+      "Hug me!",
+      "How are you feeling right now?",
+      "Are you proud of me?",
     ],
   },
   {
@@ -116,13 +128,17 @@ const SETUPS: SetupConfig[] = [
     whisper: "Unrushed footsteps",
     opening: (dog, presence) =>
       presence === "memory"
-        ? `On our best walks I never cared where we were going — only that your footsteps stayed close behind mine. ${dog.favorite ? `Especially with ${dog.favorite.toLowerCase()}.` : ""}`
+        ? `On our best walks I never cared where we were going — only that your footsteps stayed close behind mine.${dog.favorite ? ` Especially with ${dog.favorite.toLowerCase()}.` : ""}`
         : `Wind feels good today. Every corner has a fresh story — thank you for letting me read it slowly with you.`,
     prompts: () => [
       "Why do you follow me everywhere?",
-      "How are you feeling right now?",
+      "What is the best smell?",
       "Walk or nap right now?",
       "What do you do when I leave?",
+      "How are you feeling right now?",
+      "What made you happiest?",
+      "Want to chase the tennis ball?",
+      "Tell me about when we met",
     ],
   },
   {
@@ -139,6 +155,10 @@ const SETUPS: SetupConfig[] = [
       "I miss you today",
       "Am I a good human?",
       "Are you proud of me?",
+      "How should I remember you?",
+      "Give me some dog wisdom",
+      "Write me a short letter",
+      "Hug me!",
     ],
   },
   {
@@ -161,13 +181,63 @@ const SETUPS: SetupConfig[] = [
             "Why do you stare when I eat?",
             "Where did my sock go?",
             "Tell me a dog joke!",
+            "Want a cookie?",
+            "Boop your nose!",
+            "Time for a bath!",
+            "What is your superpower?",
           ]
         : [
             "Want a cookie?",
             "Where did my sock go?",
             "Why do you stare when I eat?",
             "Tell me a dog joke!",
+            "Boop your nose!",
+            "Give me your paw!",
+            "Time for a bath!",
+            "What is your superpower?",
           ],
+  },
+  {
+    id: "letter",
+    label: "A letter for today",
+    caption: "A small note written softly in their imagined voice.",
+    whisper: "Kept on paper",
+    opening: (dog, presence) => {
+      const core = dog.message?.trim()
+        ? `“${dog.message.trim()}”`
+        : "“Thank you for giving me a warm spot in your ordinary days.”";
+      return presence === "memory"
+        ? `If a little postcard arrived from those sunny months together, it might simply read: ${core} Go gently today.`
+        : `If I could borrow a pen for one quiet minute, I'd write: ${core} Also, I still think you're my favorite person.`;
+    },
+    prompts: () => [
+      "Write me a short letter",
+      "What made you happiest?",
+      "What do I mean to you?",
+      "How should I remember you?",
+      "Are you proud of me?",
+      "Do you know how much I love you?",
+      "Give me some dog wisdom",
+      "What little days do you remember?",
+    ],
+  },
+  {
+    id: "wonder",
+    label: "Small questions",
+    caption: "Curious things we've all wondered about dogs.",
+    whisper: "Head tilted 45°",
+    opening: () =>
+      "Ask the small silly or tender things you always wondered — why ears tilt, what dogs dream about, or what the rain smells like to a puppy.",
+    prompts: () => [
+      "What do you dream about?",
+      "Why do you tilt your head?",
+      "What is the best smell?",
+      "What is your superpower?",
+      "Why do you follow me everywhere?",
+      "What do you do when I leave?",
+      "Why do you stare when I eat?",
+      "Describe yourself in three words",
+    ],
   },
 ];
 
@@ -177,7 +247,6 @@ function nowTime(): string {
 
 function adaptReplyForPresence(text: string, presence: Presence, dogName: string): string {
   if (presence !== "memory") return text;
-  // Keep replies honest and gently framed in memory without harsh disclaimers inside every bubble.
   return text
     .replace(/\bright now\b/gi, "in that quiet moment")
     .replace(/\bI'm right behind you\b/gi, "I'd still be right by your heel")
@@ -189,12 +258,15 @@ export function TalkStudio() {
   const [activeDogId, setLocalActiveId] = useState<string>("rio");
   const [presenceOverride, setPresenceOverride] = useState<Presence | null>(null);
   const [setupId, setSetupId] = useState<SetupId>("memories");
+  const [promptPage, setPromptPage] = useState(0);
   const [messages, setMessages] = useState<ChatEntry[]>([]);
+  const [followUps, setFollowUps] = useState<string[]>([]);
   const [userName, setUserName] = useState<string | undefined>(undefined);
   const [input, setInput] = useState("");
   const [mood, setMood] = useState<DogMood>("comfort");
   const [isThinking, setIsThinking] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [autoRead, setAutoRead] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [showTeach, setShowTeach] = useState(false);
@@ -220,6 +292,8 @@ export function TalkStudio() {
     stopDogSpeech();
     setIsSpeaking(false);
     setSetupId(nextSetupId);
+    setPromptPage(0);
+    setFollowUps([]);
     setMood(nextSetupId === "mischief" ? "mischief" : nextSetupId === "comfort" ? "comfort" : nextSetupId === "walk" ? "happy" : "love");
     setMessages([
       {
@@ -291,12 +365,13 @@ export function TalkStudio() {
     openSetup(activeDog, nextSetup, next, false);
   }
 
-  function speakText(text: string) {
-    if (isSpeaking) {
+  function speakText(text: string, allowToggle = true) {
+    if (allowToggle && isSpeaking) {
       stopDogSpeech();
       setIsSpeaking(false);
       return;
     }
+    stopDogSpeech();
     setIsSpeaking(true);
     setMood("speaking");
     speakAsDog(text, activeDog.voiceStyle, {
@@ -312,6 +387,34 @@ export function TalkStudio() {
         setToast("Voice playback isn't available in this browser.");
       },
     });
+  }
+
+  async function copyLine(text: string) {
+    try {
+      await navigator.clipboard.writeText(`“${text}” — ${activeDog.name}`);
+      setToast("Line copied.");
+    } catch {
+      setToast("Could not copy — select the text manually.");
+    }
+  }
+
+  function downloadTranscript() {
+    const lines = [
+      `If ${activeDog.name} Could Talk — ${activeSetup.label}`,
+      effectivePresence === "memory" ? "Mode: In memory (imagined gently)" : "Mode: Here with me",
+      "----------------------------------------",
+      ...messages.map((m) => `[${m.time}] ${m.speaker === "you" ? "You" : activeDog.name}: ${m.text}`),
+    ];
+    const blob = new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeDog.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-conversation.txt`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setToast("Saved conversation note.");
   }
 
   function startDictation() {
@@ -389,10 +492,12 @@ export function TalkStudio() {
           mood: reply.mood,
         },
       ]);
+      setFollowUps((reply.followUps ?? []).slice(0, 2));
       setMood(reply.mood);
       setIsThinking(false);
       playDogSound(reply.soundCue === "pickup" ? "chime" : reply.soundCue, true, activeDog.voicePitch / 1.15);
-    }, 340);
+      if (autoRead) speakText(finalText, false);
+    }, 360);
   }
 
   function handlePhotoPick(e: ChangeEvent<HTMLInputElement>) {
@@ -447,20 +552,22 @@ export function TalkStudio() {
   }
 
   const allDogs = kennel.length ? [...kennel, RIO_PROFILE] : [RIO_PROFILE];
-  const setupPrompts = activeSetup.prompts(effectivePresence);
+  const allSetupPrompts = activeSetup.prompts(effectivePresence);
+  const totalPages = Math.max(1, Math.ceil(allSetupPrompts.length / 4));
+  const shownPrompts = allSetupPrompts.slice((promptPage % totalPages) * 4, (promptPage % totalPages) * 4 + 4);
 
   return (
     <div className="dbm-site">
       <SiteNav active="talk" savedDogName={kennel[0]?.name ?? null} />
 
       <main className="tk-page" id="main">
-        {/* Quiet top bar: privacy caption + dog switcher when multiple dogs exist */}
+        {/* Quiet top bar */}
         <div className="tk-topbar">
           <p className="tk-eyebrow">
             <span aria-hidden="true" className="local-dot" />
             {effectivePresence === "memory"
-              ? "Imagined gently from memories · Private on this device"
-              : "Imagined words · Private on this device"}
+              ? "Imagined gently from memories"
+              : "Imagined words from your companion"}
           </p>
 
           {allDogs.length > 1 && (
@@ -500,7 +607,6 @@ export function TalkStudio() {
                   <CustomDogAvatar appearance={activeDog.appearance} className="tk-avatar-svg" mood={mood} name={activeDog.name} svgRef={svgRef} />
                 </div>
               )}
-              {/* Hidden SVG reference when showing photo/Rio so Card PNG export stays available */}
               {(photoPreviewUrl || isRioSelected) && (
                 <div aria-hidden="true" className="tk-hidden-svg">
                   <CustomDogAvatar appearance={activeDog.appearance} mood="happy" name={activeDog.name} svgRef={svgRef} />
@@ -540,32 +646,32 @@ export function TalkStudio() {
                 </button>
               </div>
 
-              <div className="tk-card-links">
-                <input
-                  accept="image/*"
-                  hidden
-                  onChange={handlePhotoPick}
-                  ref={fileInputRef}
-                  type="file"
-                />
-                <button onClick={() => fileInputRef.current?.click()} type="button">
-                  {photoPreviewUrl ? "Change photo" : "Add photo"}
-                </button>
+              {/* Clean, unmistakable keepsake card actions */}
+              <div className="tk-card-actions">
+                <input accept="image/*" hidden onChange={handlePhotoPick} ref={fileInputRef} type="file" />
+                <Link className="tk-card-primary" href="/meet">
+                  {kennel.length ? `Edit ${activeDog.name}` : "Build your own dog"} →
+                </Link>
+                <div className="tk-card-btn-row">
+                  <button className="tk-card-btn" onClick={() => fileInputRef.current?.click()} type="button">
+                    {photoPreviewUrl ? "Change photo" : "Add photo"}
+                  </button>
+                  <button className="tk-card-btn" onClick={() => void downloadCard()} type="button">
+                    Save card PNG
+                  </button>
+                </div>
                 {photoPreviewUrl && (
                   <button
+                    className="tk-card-remove"
                     onClick={() => {
                       URL.revokeObjectURL(photoPreviewUrl);
                       setPhotoPreviewUrl(null);
                     }}
                     type="button"
                   >
-                    Remove
+                    Remove photo
                   </button>
                 )}
-                <button onClick={() => void downloadCard()} type="button">
-                  Save card
-                </button>
-                <Link href="/meet">{kennel.length ? "Edit dog" : "Build yours"} →</Link>
               </div>
             </div>
           </aside>
@@ -578,9 +684,24 @@ export function TalkStudio() {
                 <p>{activeSetup.caption}</p>
               </div>
               <div className="tk-chat-head-btns">
+                <button
+                  aria-pressed={autoRead}
+                  className={`tk-quiet-btn${autoRead ? " is-active" : ""}`}
+                  onClick={() => {
+                    const next = !autoRead;
+                    setAutoRead(next);
+                    if (!next) stopDogSpeech();
+                  }}
+                  type="button"
+                >
+                  {autoRead ? "Auto-read on" : "Auto-read"}
+                </button>
+                <button className="tk-quiet-btn" onClick={downloadTranscript} type="button">
+                  Save note
+                </button>
                 {!isRioSelected && (
                   <button className="tk-quiet-btn" onClick={() => setShowTeach((v) => !v)} type="button">
-                    {showTeach ? "Close" : "+ Teach memory"}
+                    {showTeach ? "Close" : "+ Memory"}
                   </button>
                 )}
                 <button className="tk-quiet-btn" onClick={() => openSetup(activeDog, setupId, effectivePresence, false)} type="button">
@@ -589,7 +710,7 @@ export function TalkStudio() {
               </div>
             </div>
 
-            {/* Predefined conversation setups */}
+            {/* 7 Predefined conversation setups */}
             <div aria-label="Conversation setup" className="tk-setups" role="tablist">
               {SETUPS.map((s) => (
                 <button
@@ -616,15 +737,25 @@ export function TalkStudio() {
             <div aria-live="polite" className="tk-thread" ref={chatScrollRef} role="log">
               {messages.map((m) => (
                 <article className={`tk-msg tk-${m.speaker}`} key={m.id}>
+                  {m.speaker === "dog" && (
+                    <span aria-hidden="true" className="tk-mini-avatar">
+                      {activeDog.name.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
                   <div className="tk-bubble">
                     {m.speaker === "dog" && m.whisper && <span className="tk-whisper">{m.whisper}</span>}
                     <p>{m.text}</p>
                     <div className="tk-msg-meta">
                       <small>{m.time}</small>
                       {m.speaker === "dog" && (
-                        <button className="tk-hear" onClick={() => speakText(m.text)} type="button">
-                          {isSpeaking ? "■ Stop" : "◖ Hear aloud"}
-                        </button>
+                        <div className="tk-msg-actions">
+                          <button className="tk-hear" onClick={() => void copyLine(m.text)} type="button">
+                            Copy
+                          </button>
+                          <button className="tk-hear" onClick={() => speakText(m.text)} type="button">
+                            {isSpeaking ? "■ Stop" : "◖ Hear aloud"}
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -632,19 +763,45 @@ export function TalkStudio() {
               ))}
               {isThinking && (
                 <div className="tk-msg tk-dog">
-                  <div className="tk-bubble">
+                  <span aria-hidden="true" className="tk-mini-avatar">
+                    {activeDog.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="tk-bubble tk-thinking">
                     <span className="dot-bounce"><i /><i /><i /></span>
+                    <small>Thinking softly…</small>
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="tk-prompts">
-              {setupPrompts.map((p) => (
-                <button key={p} onClick={() => sendMessage(p)} type="button">
-                  {p}
-                </button>
-              ))}
+            {followUps.length > 0 && (
+              <div className="tk-followups">
+                <span>Continue with</span>
+                {followUps.map((f) => (
+                  <button key={f} onClick={() => sendMessage(f)} type="button">
+                    {f}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="tk-prompts-wrap">
+              <div className="tk-prompts">
+                {shownPrompts.map((p) => (
+                  <button key={p} onClick={() => sendMessage(p)} type="button">
+                    {p}
+                  </button>
+                ))}
+                {totalPages > 1 && (
+                  <button
+                    className="tk-more-prompts"
+                    onClick={() => setPromptPage((n) => (n + 1) % totalPages)}
+                    type="button"
+                  >
+                    More ideas ↻
+                  </button>
+                )}
+              </div>
             </div>
 
             <form className="tk-composer" onSubmit={(e) => { e.preventDefault(); sendMessage(input); }}>

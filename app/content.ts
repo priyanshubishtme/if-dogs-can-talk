@@ -15,14 +15,7 @@ export const copy = {
   },
   hero: {
     whisper: "An imagined picture-book",
-    edition: "Edition 01 · Private & Local",
     epigraph: "“They never learned our alphabet — yet somehow understood every silence.”",
-    chapters: [
-      { id: "#part-1", num: "01", label: "The morning walk" },
-      { id: "#part-2", num: "02", label: "The quiet look" },
-      { id: "#whisper", num: "03", label: "Ask one question" },
-      { id: "#rio", num: "04", label: "Rio's story" },
-    ],
     title: "IF DOGS COULD TALK",
     vertical: "WHAT WOULD YOURS SAY",
     note: "A quiet corner to imagine the small, funny, tender things your dog might speak — if only they had the words.",
@@ -76,6 +69,7 @@ export const copy = {
   },
   dusk: {
     caption: "Six months or sixteen years — every ordinary walk stays.",
+    sub: "Some chapters are short, and still hold a whole lifetime of warmth.",
   },
   rio: {
     label: "Part.",

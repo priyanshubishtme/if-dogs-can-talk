@@ -548,6 +548,77 @@ export function replyToDogQuestion(
     };
   }
 
+  // 10b. Reflective & Curious Dog Wonderings
+  if (/\bdream|dreaming|sleep\b/i.test(q)) {
+    return {
+      text: pick(
+        [
+          "Slow-motion squirrels, open car windows, and one endless warm square of afternoon sun — usually with your favorite pair of shoes parked right nearby.",
+          "Mostly ordinary happiness played on repeat: footsteps in the hallway, grass under my paws, and hearing my name in that soft voice you use.",
+        ],
+        used,
+      ),
+      mood: "sleepy",
+      barkLine: "*sleepy paw twitch*",
+      soundCue: "chime",
+      followUps: ["What is the best smell?", "What made you happiest?"],
+    };
+  }
+  if (/\btilt|head tilt|ears?\b/i.test(q)) {
+    return {
+      text: "Because your voice bends into tiny melodies — and tilting my head helps me read your eyes, catch the exact word for snack, and show you I'm truly listening.",
+      mood: "tilt",
+      barkLine: "*45° curious tilt*",
+      soundCue: "boop",
+      followUps: ["What do you dream about?", "Do you know how much I love you?"],
+    };
+  }
+  if (/\bsmell|scent|rain|breeze|nose\b/i.test(q)) {
+    return {
+      text: pick(
+        [
+          "Fresh rain on warm pavement, toasted bread, pine leaves after wind — and honestly, your jacket after a long day still beats every single one.",
+          "Every street corner is a newspaper written in wind. My favorite page was always the one closest to home.",
+        ],
+        used,
+      ),
+      mood: "happy",
+      barkLine: "*two happy sniffs*",
+      soundCue: "chime",
+      followUps: ["Tell me about our walks", "What little days do you remember?"],
+    };
+  }
+  if (/\bhappiest|best day|favorite day\b/i.test(q)) {
+    return {
+      text: "Honestly? Any completely ordinary day you sat down near the floor with me, smiled, and didn't rush the walk. Those were always the gold ones.",
+      mood: "love",
+      barkLine: "*slow warm wag*",
+      soundCue: "heart",
+      followUps: ["Write me a short letter", "How should I remember you?"],
+    };
+  }
+  if (/\bhow should i remember|remember you|forget you|stay with me\b/i.test(q)) {
+    return {
+      text: `Remember the funny parts out loud — the sunlit naps, the tiny mischief, ${quirk || "the soft way ears perked at your footsteps"}. Never just the quiet ending. Only the warmth belongs there.`,
+      mood: "comfort",
+      barkLine: "*held softly*",
+      soundCue: "heart",
+      followUps: ["Write me a short letter", "What little days do you remember?"],
+    };
+  }
+  if (/\bletter|note for today|what would you tell me|write me\b/i.test(q)) {
+    const core = msg
+      ? `“${msg}”`
+      : `“Thank you for giving me a gentle place in your days and loving me in the quiet moments.”`;
+    return {
+      text: `Dear ${you} — ${core} Drink some water, take an unhurried walk when the sky turns soft, and don't forget how deeply you know how to care.`,
+      mood: "love",
+      barkLine: "*sealed with a nose boop*",
+      soundCue: "heart",
+      followUps: ["Are you proud of me?", "What made you happiest?"],
+    };
+  }
+
   // 11. Play, Walk, Bath, Food, Quirks, Door, Leave
   if (/bath|shower|vet|medicine/i.test(q)) {
     return {
